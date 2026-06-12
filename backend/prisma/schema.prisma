@@ -1,0 +1,203 @@
+// ============================================================================
+// PRISMA GENERATOR & DATASOURCE CONFIGURATION
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// ENUMS (Standardized values for strict validation)
+// ============================================================================
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  PENDING
+  COMPLETED
+  ARCHIVED
+}
+
+enum ReminderType {
+  BROWSER
+  MOBILE
+  EMAIL
+}
+
+enum ReminderStatus {
+  PENDING
+  TRIGGERED
+  CANCELLED
+}
+
+// ============================================================================
+// MODELS
+// ============================================================================
+
+model User {
+  id           String  @id @default(uuid())
+  email        String  @unique
+  passwordHash String
+  name         String
+  avatar       String?
+  bio          String?
+
+  // Gamification & Streaks
+  xpPoints      Int      @default(0)
+  level         Int      @default(1)
+  dailyStreak   Int      @default(0)
+  weeklyStreak  Int      @default(0)
+  monthlyStreak Int      @default(0)
+  lastActiveAt  DateTime @default(now())
+
+  role            Role    @default(USER)
+  isEmailVerified Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationships
+  tasks            Task[]
+  categories       Category[]
+  reminders        Reminder[]
+  notifications    Notification[]
+  userAchievements UserAchievement[]
+  settings         Settings?
+  activityLogs     ActivityLog[]
+  sessions         Session[]
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  refreshToken String   @unique
+  userAgent    String?
+  ipAddress    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  name      String
+  color     String   @default("#808080") // Hex color code
+  icon      String? // Identifier for the React Icon
+  isDefault Boolean  @default(false) // True for global categories (Work, Personal, etc.)
+  userId    String? // Null if it's a global default category
+  createdAt DateTime @default(now())
+
+  user  User?  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks Task[]
+
+  @@unique([name, userId]) // Users cannot have duplicate category names
+}
+
+model Task {
+  id          String     @id @default(uuid())
+  title       String
+  description String?    @db.Text
+  priority    Priority   @default(MEDIUM)
+  status      TaskStatus @default(PENDING)
+  dueDate     DateTime?
+  notes       String?    @db.Text
+  attachments String[] // Array of file URLs
+
+  userId     String
+  categoryId String
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  // Relationships
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  Category   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  reminders Reminder[]
+}
+
+model Reminder {
+  id          String         @id @default(uuid())
+  taskId      String
+  userId      String
+  triggerTime DateTime
+  type        ReminderType   @default(BROWSER)
+  status      ReminderStatus @default(PENDING)
+  createdAt   DateTime       @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  linkUrl   String? // Optional URL to redirect when clicked
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Settings {
+  id                 String  @id @default(uuid())
+  userId             String  @unique
+  theme              String  @default("system") // light, dark, system
+  emailNotifications Boolean @default(true)
+  pushNotifications  Boolean @default(true)
+  reminderSound      Boolean @default(true)
+  timezone           String  @default("UTC")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Achievement {
+  id          String @id @default(uuid())
+  name        String @unique
+  description String
+  icon        String
+  xpReward    Int
+  criteria    String // E.g., "COMPLETE_100_TASKS"
+
+  users UserAchievement[]
+}
+
+model UserAchievement {
+  id            String   @id @default(uuid())
+  userId        String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId]) // Users can only earn an achievement once
+}
+
+model ActivityLog {
+  id         String   @id @default(uuid())
+  userId     String
+  action     String // E.g., "TASK_CREATED", "USER_LOGIN"
+  entityType String? // E.g., "TASK", "PROFILE"
+  entityId   String? // The ID of the item affected
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
